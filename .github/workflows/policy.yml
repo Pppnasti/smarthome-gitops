@@ -1,0 +1,51 @@
+# Policy as code: правила проверяются тестами, затем применяются к манифестам и к плану OpenTofu.
+name: policy
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: [infra/**, terraform/**, policy/**]
+  pull_request:
+    paths: [infra/**, terraform/**, policy/**]
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-conftest
+      - name: Тесты правил
+        run: |
+          conftest verify --policy policy/manifests
+          conftest verify --policy policy/terraform
+      - name: Проверка манифестов infra/
+        run: conftest test infra/*.yaml --policy policy/manifests
+
+  terraform-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-conftest
+      # Одноразовый кластер нужен только для построения плана; к стенду конвейер доступа не имеет.
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: gitops-lab
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - name: План и проверка правил
+        working-directory: terraform
+        run: |
+          export TF_VAR_state_passphrase="$(openssl rand -base64 30)"
+          tofu fmt -check -recursive
+          tofu init -input=false -no-color
+          tofu validate -no-color
+          tofu plan -input=false -no-color -out=tfplan
+          # JSON-представление плана содержит значения переменных и не сохраняется артефактом.
+          tofu show -json tfplan > "$RUNNER_TEMP/plan.json"
+          conftest test "$RUNNER_TEMP/plan.json" --policy ../policy/terraform

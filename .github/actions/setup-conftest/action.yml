@@ -1,0 +1,12 @@
+name: setup-conftest
+description: Установка conftest закреплённой версии с проверкой контрольной суммы
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        archive=conftest_0.71.1_Linux_x86_64.tar.gz
+        curl -fsSLo "/tmp/$archive" "https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/$archive"
+        echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  /tmp/$archive" | sha256sum --check
+        sudo tar -xzf "/tmp/$archive" -C /usr/local/bin conftest
+        conftest --version

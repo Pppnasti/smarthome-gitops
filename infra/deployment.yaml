@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rules
+  namespace: gitops40
+  labels:
+    app: rules
+    org.bstu.course: RSIOT
+    org.bstu.variant: "40"
+    org.bstu.slug: 230247-v40
+    org.bstu.student.id: "230247"
+  annotations:
+    org.bstu.student.github: Pppnasti
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  # Через 60 с без прогресса выкатывание признаётся неуспешным, Argo CD показывает Degraded.
+  progressDeadlineSeconds: 60
+  selector:
+    matchLabels:
+      app: rules
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: rules
+        org.bstu.course: RSIOT
+        org.bstu.variant: "40"
+        org.bstu.slug: 230247-v40
+        org.bstu.student.id: "230247"
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: rules
+          # Тег — SHA коммита с кодом; строку изменяет только бот конвейера.
+          image: ghcr.io/pppnasti/rules:0000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8120
+          # Параметры варианта и порог тревоги поступают из ConfigMap, созданного OpenTofu.
+          envFrom:
+            - configMapRef:
+                name: rules-params
+          env:
+            - name: PORT
+              value: "8120"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8120
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Liveness проверяет только сам процесс: внешние зависимости в неё не входят.
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8120
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                # Пауза даёт время убрать под из Endpoints до получения SIGTERM.
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

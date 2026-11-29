@@ -1,0 +1,136 @@
+# Путь коммита: тесты и проверка правил -> образ с тегом SHA -> GHCR -> новый тег в infra/.
+# Кластер конвейеру недоступен: изменения из git забирает Argo CD (pull-модель).
+name: gitops-ci
+
+on:
+  push:
+    branches: [main]
+    # Бот изменяет только infra/, поэтому его коммит не запускает конвейер повторно.
+    paths: [app/**]
+  workflow_dispatch:
+
+permissions:
+  contents: write # коммит бампа тега
+  packages: write # push в GHCR
+
+# Два запуска подряд не должны одновременно изменять infra/.
+concurrency:
+  group: gitops-ci
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/pppnasti/rules
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Тесты приложения
+        working-directory: app
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest -v
+
+  policy:
+    uses: ./.github/workflows/policy.yml
+
+  build-push-bump:
+    needs: [test, policy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Сборка образа
+        uses: docker/build-push-action@v7
+        with:
+          context: app
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          provenance: false
+
+      - name: Проверка образа перед публикацией
+        run: |
+          docker run -d --name smoke -p 8120:8120 "$IMAGE:${{ github.sha }}"
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8120/health/ready
+          echo
+          curl -fsS http://localhost:8120/rules
+          echo
+          curl -fsS http://localhost:8120/ | grep -F "\"version\":\"${{ github.sha }}\""
+          docker rm -f smoke
+
+      - name: Публикация в GHCR
+        run: docker push "$IMAGE:${{ github.sha }}"
+
+      - name: Установка conftest
+        uses: ./.github/actions/setup-conftest
+
+      - name: Новый тег образа в infra/deployment.yaml
+        run: |
+          sed -i -E "s#(image: ${IMAGE}):[^[:space:]]+#\1:${{ github.sha }}#" infra/deployment.yaml
+          grep -F "image: ${IMAGE}:${{ github.sha }}" infra/deployment.yaml
+          conftest test infra/*.yaml --policy policy/manifests
+
+      - name: Коммит бота
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet infra/deployment.yaml; then
+            echo "Тег уже актуален, коммит не требуется"
+            exit 0
+          fi
+          git commit -m "ci: bump rules image to ${GITHUB_SHA::7}" infra/deployment.yaml
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  # Отдельный infra-репозиторий: конвейер не пишет в его main, а открывает Pull Request.
+  # Решение о выпуске принимает человек, выполняющий слияние.
+  promote:
+    needs: build-push-bump
+    runs-on: ubuntu-latest
+    env:
+      INFRA_REPO: Pppnasti/smarthome-gitops-infra
+      HAS_TOKEN: ${{ secrets.INFRA_REPO_TOKEN != '' }}
+    steps:
+      - name: Токен infra-репозитория не задан
+        if: env.HAS_TOKEN != 'true'
+        run: echo "Секрет INFRA_REPO_TOKEN не задан, Pull Request не создаётся"
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          repository: ${{ env.INFRA_REPO }}
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+
+      - name: Pull Request с новым тегом
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_REPO_TOKEN }}
+        run: |
+          branch="release/rules-${GITHUB_SHA::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          sed -i -E "s#(image: ${IMAGE}):[^[:space:]]+#\1:${GITHUB_SHA}#" canary/rollout.yaml
+          if git diff --quiet canary/rollout.yaml; then
+            echo "Тег уже актуален, Pull Request не требуется"
+            exit 0
+          fi
+          git commit -m "release: rules ${GITHUB_SHA::7}" canary/rollout.yaml
+          git push --force origin "$branch"
+          gh pr create --repo "$INFRA_REPO" --base main --head "$branch" \
+            --title "release: rules ${GITHUB_SHA::7}" \
+            --body "Образ ${IMAGE}:${GITHUB_SHA}. Исходный коммит: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}. После слияния Argo CD начнёт canary-выкатывание: 10 % -> пауза -> 100 %."

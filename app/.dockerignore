@@ -1,0 +1,8 @@
+tests
+pytest.ini
+requirements-dev.txt
+Dockerfile
+.dockerignore
+**/__pycache__
+**/*.pyc
+.pytest_cache
