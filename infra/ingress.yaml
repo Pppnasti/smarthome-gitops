@@ -1,0 +1,25 @@
+# Внешний доступ к сервису без port-forward: маршрут ingress-nginx -> Service rules.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rules
+  namespace: gitops40
+  labels:
+    app: rules
+    org.bstu.course: RSIOT
+    org.bstu.variant: "40"
+    org.bstu.slug: 230247-v40
+    org.bstu.student.id: "230247"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: rules.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rules
+                port:
+                  number: 8120

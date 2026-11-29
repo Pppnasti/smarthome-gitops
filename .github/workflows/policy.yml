@@ -4,7 +4,8 @@ name: policy
 on:
   workflow_call:
   push:
-    branches: [main]
+    # Ветки check/** позволяют проверить изменение правилами до Pull Request.
+    branches: [main, "check/**"]
     paths: [infra/**, terraform/**, policy/**]
   pull_request:
     paths: [infra/**, terraform/**, policy/**]

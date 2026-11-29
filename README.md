@@ -15,7 +15,7 @@
 | Путь | Назначение |
 | --- | --- |
 | `app/` | сервис на FastAPI, тесты, `Dockerfile` |
-| `infra/` | `deployment.yaml` и `service.yaml`; за каталогом следит приложение Argo CD `rules` |
+| `infra/` | `deployment.yaml`, `service.yaml`, `ingress.yaml`; за каталогом следит приложение Argo CD `rules` |
 | `terraform/` | стенд на OpenTofu: namespace, ConfigMap, Argo CD, Argo Rollouts, ingress-nginx |
 | `policy/` | правила conftest для манифестов и плана OpenTofu, тесты правил |
 | `.github/workflows/ci.yml` | тесты → образ → GHCR → бамп тега → Pull Request в infra-репозиторий |
