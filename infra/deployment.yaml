@@ -55,7 +55,7 @@ spec:
               value: "8120"
           readinessProbe:
             httpGet:
-              path: /health/ready
+              path: /health/nope
               port: 8120
             initialDelaySeconds: 3
             periodSeconds: 5
