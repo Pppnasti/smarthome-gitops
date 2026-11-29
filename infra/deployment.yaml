@@ -41,7 +41,7 @@ spec:
       containers:
         - name: rules
           # Тег — SHA коммита с кодом; строку изменяет только бот конвейера.
-          image: ghcr.io/pppnasti/rules:0000000000000000000000000000000000000000
+          image: ghcr.io/pppnasti/rules:37146d8b9ad54eed3c16ed3f3aeb5c8151b80c2b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
