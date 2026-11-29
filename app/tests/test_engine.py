@@ -7,6 +7,9 @@ from rules import engine
 @pytest.mark.parametrize(
     ("temperature", "verdict"),
     [
+        (-20.0, "freeze"),
+        (5.0, "freeze"),
+        (5.1, "ok"),
         (21.0, "ok"),
         (31.9, "ok"),
         (32.0, "warning"),

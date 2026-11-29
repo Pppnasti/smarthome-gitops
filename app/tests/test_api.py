@@ -27,7 +27,7 @@ def test_index_reports_version(client):
 def test_rules_list_matches_count(client):
     body = client.get("/rules").json()
     assert body["count"] == len(body["rules"])
-    assert {"overheat", "high-temperature"} <= {r["name"] for r in body["rules"]}
+    assert {"overheat", "high-temperature", "freeze"} <= {r["name"] for r in body["rules"]}
 
 
 def test_evaluate_warning(client):
